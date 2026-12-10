@@ -44,6 +44,7 @@ class RouteApiTest extends TestCase
         $response->assertCreated()
             ->assertJsonPath('data.name', 'Bandung Morning Loop')
             ->assertJsonPath('data.difficulty', 'easy')
+            ->assertJsonPath('data.is_published', false)
             ->assertJsonPath('data.created_by', $user->id)
             ->assertJsonPath('data.distance', $expectedDistance);
 
@@ -99,20 +100,126 @@ class RouteApiTest extends TestCase
             ->assertJsonPath('data.distance', $expectedDistance);
     }
 
-    public function test_creator_or_admin_can_delete_route_while_other_users_cannot(): void
+    public function test_creator_can_delete_route_while_other_users_cannot(): void
     {
         $creator = User::factory()->create();
         $otherUser = User::factory()->create();
-        $admin = User::factory()->admin()->create();
 
         $route = Route::factory()->create(['created_by' => $creator->id]);
 
         Sanctum::actingAs($otherUser);
         $this->deleteJson("/api/routes/{$route->id}")->assertForbidden();
 
-        Sanctum::actingAs($admin);
+        Sanctum::actingAs($creator);
         $this->deleteJson("/api/routes/{$route->id}")->assertOk();
 
         $this->assertDatabaseMissing('routes', ['id' => $route->id]);
+    }
+
+    public function test_admin_cannot_access_any_routes_endpoints(): void
+    {
+        $owner = User::factory()->create();
+        $admin = User::factory()->admin()->create();
+        $route = Route::factory()->published()->create(['created_by' => $owner->id]);
+
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/routes')->assertForbidden();
+        $this->postJson('/api/routes', [
+            'name' => 'Admin Route',
+            'difficulty' => RouteDifficulty::Easy->value,
+            'path' => [
+                ['lat' => -6.917464, 'lng' => 107.619123],
+                ['lat' => -6.902481, 'lng' => 107.618810],
+            ],
+        ])->assertForbidden();
+        $this->getJson("/api/routes/{$route->id}")->assertForbidden();
+        $this->putJson("/api/routes/{$route->id}", ['name' => 'Admin Edit'])->assertForbidden();
+        $this->deleteJson("/api/routes/{$route->id}")->assertForbidden();
+        $this->patchJson("/api/routes/{$route->id}/publish", ['is_published' => false])->assertForbidden();
+    }
+
+    public function test_index_returns_own_routes_and_other_users_published_routes_only(): void
+    {
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+
+        $ownPrivate = Route::factory()->create(['created_by' => $user->id, 'is_published' => false]);
+        $ownPublished = Route::factory()->published()->create(['created_by' => $user->id]);
+        $otherPublished = Route::factory()->published()->create(['created_by' => $otherUser->id]);
+        $otherPrivate = Route::factory()->create(['created_by' => $otherUser->id, 'is_published' => false]);
+
+        Sanctum::actingAs($user);
+
+        $response = $this->getJson('/api/routes')->assertOk();
+
+        $returnedIds = collect($response->json('data'))->pluck('id')->all();
+
+        $this->assertContains($ownPrivate->id, $returnedIds);
+        $this->assertContains($ownPublished->id, $returnedIds);
+        $this->assertContains($otherPublished->id, $returnedIds);
+        $this->assertNotContains($otherPrivate->id, $returnedIds);
+    }
+
+    public function test_show_denies_other_users_unpublished_route_and_allows_own_or_published_route(): void
+    {
+        $owner = User::factory()->create();
+        $otherUser = User::factory()->create();
+
+        $unpublishedRoute = Route::factory()->create([
+            'created_by' => $owner->id,
+            'is_published' => false,
+        ]);
+        $publishedRoute = Route::factory()->published()->create([
+            'created_by' => $owner->id,
+        ]);
+
+        Sanctum::actingAs($otherUser);
+        $this->getJson("/api/routes/{$unpublishedRoute->id}")->assertForbidden();
+        $this->getJson("/api/routes/{$publishedRoute->id}")
+            ->assertOk()
+            ->assertJsonPath('data.is_published', true);
+
+        Sanctum::actingAs($owner);
+        $this->getJson("/api/routes/{$unpublishedRoute->id}")
+            ->assertOk()
+            ->assertJsonPath('data.is_published', false);
+    }
+
+    public function test_only_route_owner_can_publish_or_unpublish_route(): void
+    {
+        $owner = User::factory()->create();
+        $otherUser = User::factory()->create();
+        $admin = User::factory()->admin()->create();
+
+        $route = Route::factory()->create([
+            'created_by' => $owner->id,
+            'is_published' => false,
+        ]);
+
+        Sanctum::actingAs($otherUser);
+        $this->patchJson("/api/routes/{$route->id}/publish", [
+            'is_published' => true,
+        ])->assertForbidden();
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/routes/{$route->id}/publish", [
+            'is_published' => true,
+        ])->assertForbidden();
+
+        Sanctum::actingAs($owner);
+        $this->patchJson("/api/routes/{$route->id}/publish", [])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['is_published']);
+
+        $this->patchJson("/api/routes/{$route->id}/publish", [
+            'is_published' => true,
+        ])->assertOk()
+            ->assertJsonPath('data.is_published', true);
+
+        $this->patchJson("/api/routes/{$route->id}/publish", [
+            'is_published' => false,
+        ])->assertOk()
+            ->assertJsonPath('data.is_published', false);
     }
 }

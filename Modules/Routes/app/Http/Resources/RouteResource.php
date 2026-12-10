@@ -25,6 +25,7 @@ class RouteResource extends JsonResource
                 ? $this->difficulty->value
                 : $this->difficulty,
             'path' => $this->path,
+            'is_published' => (bool) $this->is_published,
             'created_by' => $this->created_by,
             'creator' => new UserResource($this->whenLoaded('creator')),
             'created_at' => $this->created_at?->toISOString(),

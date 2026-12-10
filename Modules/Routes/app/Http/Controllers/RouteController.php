@@ -3,9 +3,11 @@
 namespace Modules\Routes\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Modules\Routes\Http\Requests\PublishRouteRequest;
 use Modules\Routes\Http\Requests\StoreRouteRequest;
 use Modules\Routes\Http\Requests\UpdateRouteRequest;
 use Modules\Routes\Http\Resources\RouteResource;
@@ -20,12 +22,18 @@ class RouteController extends Controller
     ) {}
 
     /**
-     * Display a paginated listing of bike routes.
+     * Display routes owned by the authenticated user plus published routes from others.
      */
-    public function index(): AnonymousResourceCollection
+    public function index(Request $request): AnonymousResourceCollection
     {
+        $user = $request->user();
+
         $routes = Route::query()
             ->with('creator')
+            ->where(function (Builder $query) use ($user): void {
+                $query->where('created_by', $user->id)
+                    ->orWhere('is_published', true);
+            })
             ->latest()
             ->paginate(15);
 
@@ -46,6 +54,7 @@ class RouteController extends Controller
             'difficulty' => $validated['difficulty'],
             'path' => $validated['path'],
             'distance' => $distance,
+            'is_published' => false,
             'created_by' => $request->user()->id,
         ]);
 
@@ -55,10 +64,16 @@ class RouteController extends Controller
     }
 
     /**
-     * Display the specified route.
+     * Display the specified route if it is published or owned by the authenticated user.
      */
-    public function show(Route $route): RouteResource
+    public function show(Request $request, Route $route): RouteResource|JsonResponse
     {
+        if ($route->created_by !== $request->user()->id && ! $route->is_published) {
+            return response()->json([
+                'message' => 'Forbidden. You are not allowed to view this unpublished route.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
         return new RouteResource($route->load('creator'));
     }
 
@@ -74,6 +89,20 @@ class RouteController extends Controller
         }
 
         $route->update($validated);
+
+        return new RouteResource($route->load('creator'));
+    }
+
+    /**
+     * Publish or unpublish a route owned by the authenticated user.
+     */
+    public function publish(PublishRouteRequest $request, Route $route): RouteResource
+    {
+        $validated = $request->validated();
+
+        $route->update([
+            'is_published' => (bool) $validated['is_published'],
+        ]);
 
         return new RouteResource($route->load('creator'));
     }

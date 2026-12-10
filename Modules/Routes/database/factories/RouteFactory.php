@@ -36,7 +36,18 @@ class RouteFactory extends Factory
                 ['lat' => $startLat, 'lng' => $startLng],
                 ['lat' => $startLat + 0.01, 'lng' => $startLng + 0.01],
             ],
+            'is_published' => false,
             'created_by' => User::factory(),
         ];
+    }
+
+    /**
+     * Indicate that the route is published.
+     */
+    public function published(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'is_published' => true,
+        ]);
     }
 }

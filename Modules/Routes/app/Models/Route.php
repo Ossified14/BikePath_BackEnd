@@ -10,11 +10,20 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Modules\Routes\Database\Factories\RouteFactory;
 use Modules\Routes\Enums\RouteDifficulty;
 
-#[Fillable(['name', 'description', 'distance', 'difficulty', 'path', 'created_by'])]
+#[Fillable(['name', 'description', 'distance', 'difficulty', 'path', 'is_published', 'created_by'])]
 class Route extends Model
 {
     /** @use HasFactory<RouteFactory> */
     use HasFactory;
+
+    /**
+     * Default attribute values for newly instantiated routes.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'is_published' => false,
+    ];
 
     /**
      * Create a new factory instance for the model.
@@ -35,6 +44,7 @@ class Route extends Model
             'distance' => 'float',
             'difficulty' => RouteDifficulty::class,
             'path' => 'array',
+            'is_published' => 'boolean',
         ];
     }
 
